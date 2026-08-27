@@ -5,20 +5,20 @@
  * Author : alexa
  * Description:
  * Simple Time Triggered OS Core with Cooperative Multitasking, supports task intervals up to 200 ms
- * Every Task task has an Offset, so they can shifted in time. A task Interval must be a divisor of the scheduler cycle time,
+ * Every Task has an Offset, so they can be shifted in time. A task Interval must be a divisor of the scheduler cycle time,
  * which is configured to 60.000 which equals 1 Minute. This is enforced by assert statements, otherwise the tasks will jitter after 
  * system time overrun. The OS Core was inspired by the Autosar OS logic, which is a highly deterministic automotive grade operating system.
  *
  * Design Goals & Compromises:
- * This core was designed with 2 goals in mind and compromises had to be made. 
+ * This core was designed with 2 goals in mind and compromises had to be made.
  * 1. Scalable Design that is easily portable to other architecture
- * 2. A strict limit of 500 bytes of Flash and less than 40 bytes of RAM, ideally less than that. 
+ * 2. A strict limit of 500 bytes of Flash and less than 40 bytes of RAM, ideally less than that.
  *
  * Compromise 1: Scheduler uses modulo logic because its easy scalable and the code for the scheduler logic doesn't grow, when adding additional tasks, 
  * although the modulo logic takes a lot of calculation power on systems without hardware support
  *
  * Compromise 2: To ensure the RAM limits are met, specific AVR commands for memory handling are used (pgm_read). Therefore these have to be removed when 
- * porting the OS to another architecture. 
+ * porting the OS to another architecture.
  
  * Dependency:
  * The OS requires access to a systick timer, this systick timer has to be implemented for every CPU the OS is ported to.
@@ -66,7 +66,7 @@ int main(void)
 		uint16 timerticks_current = timerticks;
 		sei();	///< unlock interrupts 
 		while(timerticks_current != timerticks_last)
-		{			
+		{
 			if(timerticks_last >= SCHEDULER_PERIOD_MS)
 			{
 				timerticks_last = 0;
@@ -75,7 +75,7 @@ int main(void)
 			}
 			schedule_events(timerticks_last);
 			dispatch_events();			
-		}		
+		}
 	}
 }
 
@@ -88,7 +88,7 @@ void init(void)
 	///< initialize GPIOs
 	PORTB = 0x0;	///< set all pins low
 	DDRB = 0x0;		///< all pins as Input
-		
+
 	DDRB |= (1 << LED_BOARD);	///< set LED Pins as Output
 	
 	///< initialize OS core
