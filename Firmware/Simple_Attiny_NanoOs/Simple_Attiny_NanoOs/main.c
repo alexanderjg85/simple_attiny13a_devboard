@@ -1,0 +1,225 @@
+/*
+ * Simple_Attiny_NanoOs.c
+ *
+ * Created: 02.08.2026 21:25:52
+ * Author : alexa
+ * Description:
+ * Simple Time Triggered OS Core with Cooperative Multitasking, supports task intervals up to 200 ms
+ * Every Task has an Offset, so they can be shifted in time. A task Interval can be freely chosen between 1 ms and the scheduler cycle time,
+ * which is configured to 200, in 1 ms steps. This is enforced by assert statements.
+ * The OS Core was inspired by the Autosar OS logic, which is a highly deterministic automotive grade operating system and derived from the 
+ * Simple_Attiny_MicroOs, which is the big brother of Simple_Attiny_NanoOs.
+ *
+ * Design Goals & Compromises:
+ * This core was designed with 2 goals in mind and compromises had to be made.
+ * 1. Scalable Design that is easily portable to other architectures
+ * 2. A strict limit of 400 bytes of Flash and less than 30 bytes of RAM, ideally less than that.
+ *
+ * Compromise 1: No other data types than 8-Bit ones are allowed, to ensure the size goals can be met. 
+ * Therefore a system timer cycle is only 200 ms.
+ *
+ * Compromise 2: To ensure the RAM limits are met, specific AVR commands for memory handling are used (pgm_read). Therefore these have to be removed when
+ * porting the OS to another architecture.
+ *
+ * Compromise 3: Like the MicroOs-Core it uses structs and function pointers to ensure portability and scalablity, but limits the potential for size optimization.
+ 
+ * Dependency:
+ * The OS requires access to a systick timer, this systick timer has to be implemented for every CPU the OS is ported to.
+ * Alternative:
+ * If you are looking for a more powerful OS-core that doesn't require a dedicated counter variable for each task and your architecture ideally has Hardware Support for modulo operation, use the Simple_Attiny_MicroOS, it supports 6 tasks in the
+ * standard configuration. Nevertheless for small architectures like the ATTiny you should use this core. .
+ * Stats:
+ *			Program Memory Usage 	:	340 bytes   33,2 % Full
+ *			Data Memory Usage 		:	22 bytes   34,4 % Full
+ *			Compiler				:	avr-gcc 5.4.0
+ *			Important Compiler Flags:	-std=gnu11 -Os
+ *			IDE						:	Atmel Studio 7.0.2389
+ */
+
+
+#include <avr/io.h>
+#include "gpio_functions.h"
+#include <avr/interrupt.h>
+#include <stdbool.h>
+#include <avr/pgmspace.h>
+#include "systicktimer_config.h"
+#include "nano_os_config.h"
+#include "main.h"
+
+
+volatile uint8 timerticks;		///< global systick timer
+static uint8 timerticks_last;	///< last timer tick a scheduling event has taken place
+
+static void initialize_events(void);	///< function to initialize the OS tasks
+static void schedule_events(uint8 current_tick);		///< function that calls the tasks that are ready to run
+static void dispatch_events(void);		///< function that determines which tasks are ready to run
+
+void init(void);		///< main init function
+void init_systick_timer(void);	///< initializes the sys tick timer 
+
+
+int main(void)
+{
+	init();
+	
+	while (1)
+	{
+		///< call the dispatcher every time the timertick has changed		
+		uint8 timerticks_current = timerticks;
+		
+		while(timerticks_current != timerticks_last)
+		{
+			if(timerticks_last >= SCHEDULER_PERIOD_MS)
+			{
+				timerticks_last = 0;
+				}else {
+				timerticks_last += 1;
+			}
+			schedule_events(timerticks_last);
+			dispatch_events();			
+		}
+	}
+}
+
+
+void init(void)
+{
+	///< initialize variables
+	timerticks = 0;
+	timerticks_last = 0;
+	
+	///< initialize GPIOs
+	PORTB = 0x0;	///< set all pins low
+	DDRB = 0x0;		///< all pins as Input
+	
+	DDRB |= (1 << LED_BOARD);	///< set LED Pins as Output
+	
+	///< initialize OS core
+	init_systick_timer();
+	
+	initialize_events();
+	
+	sei();	///enable interrupts for the systick timer
+}
+
+///< set Timer0 register to configure Timer0 as sys tick timer
+void init_systick_timer(void)
+{
+	OCR0A = TIMER0_COMPARE_VAL;		///< set compare value to the value defined in micro_os_config
+	
+	set_TIMER0_TCCR0A(TIMER0_COMPARE_MATCH_MODE_A, TIMER0_COMPARE_MATCH_MODE_B,	TIMER0_WAVEFORM_GEN_MODE);
+	
+	set_TIMER0_TCCR0B(TIMER0_FORCE_AB, TIMER0_WAVEFORM_GEN_MODE, TIMER0_PRESCALER);
+	
+	set_TIMER0_TIMSK0(TIMER0_COMPARE_MATCH_B_INT_EN, TIMER0_COMPARE_MATCH_A_INT_EN, TIMER0_OVERFLOW_INT_EN);
+}
+
+///< scheduler function that determines which tasks are ready to run
+///< uses simple down counters to determine the tasks which are ready to run
+///< Hint: To prevent the waste of RAM, the offset variable is misused counter variable, 
+///< because the offset is only needed for initialization
+static void schedule_events(uint8 current_tick)
+{
+	for(uint8 i=0; i< TASK_CNT;i++)
+	{		
+		if(events[i].offset_ms == 0)
+		{
+			events[i].triggered = true;
+			events[i].offset_ms = events[i].interval_ms;
+		} else
+		{
+			events[i].offset_ms -= 1;
+		}	
+	}
+	
+}
+
+///< dispatch function, checks for ready to run tasks
+static void dispatch_events(void)
+{
+	for(uint8 i = 0;i< TASK_CNT;i++)
+	{
+		if(events[i].triggered)
+		{
+			events[i].task_main(TASK_EVENT_LOOP);
+			events[i].triggered = false;
+		}
+	}
+}
+
+///< function to initialize the OS tasks
+///< after initialization of the events structs, all tasks will be called once so they can perform their own initialization
+///< uses AVR specific functions, so that the values for the initialization are only stored in flash in and not in the RAM
+///< Porting to another CPU architecture requires to remove the pgm_read commands
+static void initialize_events(void)
+{
+	for(uint8 i=0;i<TASK_CNT;i++)
+	{
+		
+		events[i].interval_ms = pgm_read_word(&(TASK_CONFIG[i].interval_ms));
+		events[i].offset_ms = pgm_read_word(&(TASK_CONFIG[i].offset_ms));	
+		events[i].task_main   = (void (*)(uint8))pgm_read_ptr(&(TASK_CONFIG[i].task_main));
+		events[i].triggered = false;
+		
+		events[i].task_main(TASK_EVENT_INIT);
+	}
+}
+
+///< skeleton for task 1, place your code here
+void task1_main(TaskEvent event)
+{
+	if (event == TASK_EVENT_INIT) {
+		
+	}
+	else
+	{
+		PORTB |= (1 << LED_BOARD);	///< led blinky example, can be removed
+	}
+}
+
+///< skeleton for task 2, place your code here
+void task2_main(TaskEvent event)
+{
+	if (event == TASK_EVENT_INIT) {
+		
+	}
+	else
+	{
+		PORTB &= ~(1 << LED_BOARD);		///< led blinky example, can be removed
+	}
+}
+
+///< skeleton for task 3, place your code here
+void task3_main(TaskEvent event)
+{
+	if (event == TASK_EVENT_INIT) {
+		
+	}
+	else
+	{
+		
+	}
+}
+
+///< skeleton for task 4, place your code here
+void task4_main(TaskEvent event)
+{
+	if (event == TASK_EVENT_INIT) {
+		
+	}
+	else
+	{
+		
+	}
+}
+
+
+///< ISR for Compare Match A Timer0 used as system timer
+///< calls the scheduler every systick
+ISR(TIM0_COMPA_vect) {
+	timerticks++;
+	if(timerticks >= SCHEDULER_PERIOD_MS)
+	{
+		timerticks = 0;
+	} else {} ///< nothing to do
+}
