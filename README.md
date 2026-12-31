@@ -54,8 +54,35 @@ This is the classic blink LED program for microcontrollers. It uses the Status L
 ### Running Light
 
 ### MicroOs
+Simple Time Triggered OS Core with Cooperative Multitasking, supports task intervals up to 200 ms. \
+<br>
+Every Task has an Offset, so they can be shifted in time. 
+A task Interval must be a divisor of the scheduler cycle time, which is configured to 60.000 which equals 1 Minute. This is enforced by assert statements, 
+otherwise the tasks will jitter after system time overrun. In the standard configuration 6 tasks are supported. 
+The OS Core was inspired by the Autosar OS logic, which is a highly deterministic automotive grade operating system. <br><br>
+The scheduler uses modulo logic because its easy scalable and the code for the scheduler logic doesn't grow, when adding additional tasks, although the modulo logic takes a lot 
+of calculation power on systems without hardware support. The OS requires access to a systick timer. \
+<br><b>Stats:</b> \
+ Program Memory Usage 	:	&nbsp;&nbsp;466 bytes   &nbsp;&nbsp;45,5 % Full  \
+ Data Memory Usage 		:	&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;34 bytes &nbsp;&nbsp;&nbsp;&nbsp;  53,1 % Full  \
+ Compiler				:	&nbsp;&nbsp;&nbsp;&nbsp;avr-gcc 5.4.0  \
+ Important Compiler Flags :	&nbsp;&nbsp;&nbsp;&nbsp;-std=gnu11 -Os  \
+ IDE						:	&nbsp;&nbsp;&nbsp;&nbsp;Atmel Studio 7.0.2389  
 
 ### NanoOs
+Simple Time Triggered OS Core with Cooperative Multitasking, supports task intervals up to 200 ms. \
+<br>
+This is a smaller footprint variant of the Simple Micro OS. It is also more performant on smaller MCUs that lack hardware support for modulo operations. Instead of modulo operations
+it uses a counter for every task. \
+Every Task has an Offset, so they can be shifted in time. A task Interval can be freely chosen between 1 ms and the scheduler cycle time, which is configured to 200, in 1 ms steps. 
+This is enforced by assert statements. In the standard configuration 4 tasks are supported. \
+To further reduce the memory usage, the systick counter variable has been reduced from 16 Bits to 8 Bits. The OS requires access to a systick timer. \
+<br><b>Stats:</b> \
+Program Memory Usage 	:	&nbsp;&nbsp;340 bytes   &nbsp;&nbsp;33,2 % Full \
+Data Memory Usage 		:	&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;22 bytes  &nbsp;&nbsp;&nbsp;&nbsp; 34,4 % Full \
+Compiler				:	&nbsp;&nbsp;&nbsp;&nbsp;avr-gcc 5.4.0 \
+Important Compiler Flags:	&nbsp;&nbsp;&nbsp;&nbsp;-std=gnu11 -Os \
+IDE						:	&nbsp;&nbsp;&nbsp;&nbsp;Atmel Studio 7.0.2389
 
 ### FemtoOs
 
